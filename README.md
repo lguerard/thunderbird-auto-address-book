@@ -46,7 +46,7 @@ running scan and the most recently added people.
 ## Installation
 
 1. Download the latest `.xpi` from the
-   [releases page](https://github.com/lguerard/thunderbird-email-extractor/releases).
+   [releases page](https://github.com/lguerard/thunderbird-auto-address-book/releases).
 2. In Thunderbird open *Add-ons and Themes*, click the gear icon, then
    *Install Add-on From File…* and pick the file.
 3. The settings page opens. Check them, and the first scan starts within a
