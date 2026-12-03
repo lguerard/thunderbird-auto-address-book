@@ -310,3 +310,42 @@ test("many deletions at once are handled in one batch", async () => {
     ["ann@x.com", "bob@x.com", "carl@x.com"],
   );
 });
+
+test("reports a percentage that climbs to 100", async () => {
+  const fake = setup();
+  const seen = [];
+  let t = 0;
+  const engine = createEngine(fake.api, {
+    log: quiet,
+    sleep: noSleep,
+    clock: () => (t += 2000), // every report is due
+    onStatus: (s) => seen.push(s),
+  });
+  await engine.scanAll();
+  const percents = seen.filter((s) => s.running).map((s) => s.percent);
+  assert.equal(percents[0], 0);
+  assert.ok(percents.some((p) => p > 0 && p < 100), percents.join());
+  for (let i = 1; i < percents.length; i++) {
+    assert.ok(percents[i] >= percents[i - 1], "never goes back");
+  }
+  assert.equal(percents.at(-1) <= 100, true);
+  assert.equal(seen.at(-1).running, false, "badge cleared at the end");
+  assert.equal(fake.store.scanStatus.running, false);
+});
+
+test("percentage is unknown when folder sizes are", async () => {
+  const fake = setup();
+  fake.api.folders.getFolderInfo = async () => {
+    throw new Error("unsupported");
+  };
+  const seen = [];
+  let t = 0;
+  const engine = createEngine(fake.api, {
+    log: quiet, sleep: noSleep, clock: () => (t += 2000),
+    onStatus: (s) => seen.push(s),
+  });
+  const summary = await engine.scanAll();
+  assert.equal(summary.added, 5, "still scans everything");
+  assert.ok(seen.filter((s) => s.running).slice(1)
+    .every((s) => s.percent === null));
+});

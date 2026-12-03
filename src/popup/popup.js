@@ -5,6 +5,25 @@
 const $ = (id) => document.getElementById(id);
 
 /**
+ * Show the progress bar and percentage while a scan runs.
+ *
+ * @param {object | undefined} status Stored scan status.
+ */
+function renderProgress(status) {
+  const running = !!status?.running;
+  $("progress").hidden = !running;
+  if (!running) return;
+  const bar = $("bar");
+  if (typeof status.percent === "number") {
+    bar.value = status.percent;
+    $("percent").textContent = `${status.percent}%`;
+  } else {
+    bar.removeAttribute("value"); // indeterminate
+    $("percent").textContent = "";
+  }
+}
+
+/**
  * Render the scan status line.
  *
  * @param {object | undefined} status Stored scan status.
@@ -13,6 +32,7 @@ function renderStatus(status) {
   const el = $("status");
   el.className = "muted";
   $("scan").disabled = !!status?.running;
+  renderProgress(status);
   if (!status) {
     el.textContent = "";
   } else if (status.running) {

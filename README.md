@@ -40,8 +40,10 @@ Each contact has:
 If someone was first added without a name (a bare address in the
 header), the name is filled in the next time a message shows it.
 
-The toolbar button shows how many contacts were added, the progress of a
-running scan and the most recently added people.
+The toolbar button shows how many contacts were added, the most recently
+added people and, while a scan runs, a progress bar with its percentage.
+The percentage is also shown on the button itself, so you can follow a
+long first scan without opening the popup.
 
 ## Installation
 

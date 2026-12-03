@@ -36,8 +36,10 @@ export const LOOKUP_LIMIT = 100;
 export const SLICE_MS = 100;
 /** ...of this long. */
 export const PAUSE_MS = 40;
-/** Save progress and stats at most this often during a scan. */
+/** Save stats at most this often during a scan. */
 export const FLUSH_EVERY_MS = 5000;
+/** Update the progress shown to the user at most this often. */
+export const STATUS_EVERY_MS = 1000;
 /** Wait this long before reading new mail, so junk filters run first. */
 export const NEW_MAIL_DELAY_MS = 15 * 1000;
 /** Wait this long after a contact is deleted before deciding why. */
@@ -82,6 +84,7 @@ export function createEngine(api, {
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   clock = () => Date.now(),
   log = console,
+  onStatus = () => {},
 } = {}) {
   const storage = api.storage.local;
   let chain = Promise.resolve();
@@ -172,6 +175,8 @@ export function createEngine(api, {
       errors: 0,
       messages: 0,
       lastFlush: clock(),
+      lastStatus: 0,
+      progress: null,
     };
   }
 
@@ -449,7 +454,51 @@ export function createEngine(api, {
    * @returns {Promise<void>}
    */
   function setStatus(status) {
+    try {
+      onStatus(status);
+    } catch (e) {
+      log.warn("Status callback failed:", e);
+    }
     return storage.set({ [STATUS_KEY]: { ...status, updated: now() } });
+  }
+
+  /**
+   * Percentage of the scan done, or null when the size is unknown.
+   *
+   * Every folder weighs its message count. A folder read in full moves
+   * the bar message by message; a skipped folder, or one read from a
+   * date, counts as done once it is finished.
+   *
+   * @param {object} ctx Job context.
+   * @returns {number | null} 0 to 100.
+   */
+  function percentDone(ctx) {
+    const p = ctx.progress;
+    if (!p || !p.total) return null;
+    const done = p.done + Math.min(p.inFolder, p.folderCount);
+    return Math.min(100, Math.floor((done / p.total) * 100));
+  }
+
+  /**
+   * Publish the running scan's progress, at most every STATUS_EVERY_MS
+   * unless forced.
+   *
+   * @param {object} ctx Job context.
+   * @param {string} folderName Folder being read.
+   * @param {boolean} [force] Publish now.
+   * @returns {Promise<void>}
+   */
+  async function reportProgress(ctx, folderName, force = false) {
+    if (clock() - ctx.lastFlush >= FLUSH_EVERY_MS) await flushStats(ctx);
+    if (!force && clock() - ctx.lastStatus < STATUS_EVERY_MS) return;
+    ctx.lastStatus = clock();
+    await setStatus({
+      running: true,
+      percent: percentDone(ctx),
+      folder: folderName,
+      messages: ctx.messages,
+      added: ctx.addedTotal + ctx.added.length,
+    });
   }
 
   /**
@@ -507,11 +556,11 @@ export function createEngine(api, {
    * @param {object} folder MailFolder.
    * @param {object} state Folder id -> {scanned, count}.
    * @param {boolean} full Read the whole folder.
+   * @param {number | null} count Message count of the folder.
    * @returns {Promise<void>}
    */
-  async function scanFolder(ctx, folder, state, full) {
+  async function scanFolder(ctx, folder, state, full, count) {
     const startedAt = now();
-    const count = await messageCount(folder);
     const last = full ? null : state[folder.id];
     if (last && count !== null && count === last.count &&
       startedAt - last.scanned < FORCE_RESCAN_MS) {
@@ -529,15 +578,9 @@ export function createEngine(api, {
       }
       await eachPage(page, async (messages) => {
         await processHeaders(ctx, messages, folder.accountId);
-        if (clock() - ctx.lastFlush >= FLUSH_EVERY_MS) {
-          await flushStats(ctx);
-          await setStatus({
-            running: true,
-            folder: folder.name,
-            messages: ctx.messages,
-            added: ctx.addedTotal,
-          });
-        }
+        // Only a full read tells how far into the folder we are.
+        if (!last) ctx.progress.inFolder += messages.length;
+        await reportProgress(ctx, folder.name);
       });
     } catch (e) {
       log.error(`Cannot scan folder ${folder.name}:`, e);
@@ -557,7 +600,7 @@ export function createEngine(api, {
    * @returns {Promise<object>} Summary {added, renamed, messages, errors}.
    */
   async function runScan({ full = false, folders = null } = {}) {
-    await setStatus({ running: true, messages: 0, added: 0 });
+    await setStatus({ running: true, percent: 0, messages: 0, added: 0 });
     let ctx;
     try {
       ctx = await buildContext();
@@ -569,17 +612,25 @@ export function createEngine(api, {
           targets.push(...await foldersToScan(account, ctx.settings));
         }
       }
+      // Message counts first, so the bar can show a percentage.
+      const counts = [];
       for (const folder of targets) {
-        if (clock() - ctx.lastFlush >= FLUSH_EVERY_MS) {
-          await flushStats(ctx);
-          await setStatus({
-            running: true,
-            folder: folder.name,
-            messages: ctx.messages,
-            added: ctx.addedTotal,
-          });
-        }
-        await scanFolder(ctx, folder, state, full || !!folders);
+        counts.push(await messageCount(folder));
+        await breathe();
+      }
+      ctx.progress = {
+        total: counts.reduce((sum, c) => sum + (c || 0), 0),
+        done: 0,
+        inFolder: 0,
+        folderCount: 0,
+      };
+      for (let i = 0; i < targets.length; i++) {
+        ctx.progress.inFolder = 0;
+        ctx.progress.folderCount = counts[i] || 0;
+        await reportProgress(ctx, targets[i].name);
+        await scanFolder(ctx, targets[i], state, full || !!folders,
+          counts[i]);
+        ctx.progress.done += counts[i] || 0;
       }
       await flushStats(ctx, true);
       const summary = {

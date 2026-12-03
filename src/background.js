@@ -13,7 +13,23 @@ const STARTUP_ALARM = "startup-scan";
 const PERIOD_MINUTES = 60;
 const MENU_ID = "scan-folder";
 
-const engine = createEngine(messenger);
+/**
+ * Show the scan percentage on the toolbar button.
+ *
+ * @param {object} status Scan status from the engine.
+ */
+function showBadge(status) {
+  let text = "";
+  if (status.running) {
+    text = status.percent == null ? "…" : `${status.percent}%`;
+  }
+  messenger.action.setBadgeText({ text }).catch(() => {});
+}
+
+messenger.action.setBadgeBackgroundColor({ color: "#1373d9" })
+  .catch(() => {});
+
+const engine = createEngine(messenger, { onStatus: showBadge });
 
 // A scan that was running when the page was unloaded did not finish; the
 // next scan resumes it (folders already done are remembered).
