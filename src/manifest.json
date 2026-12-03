@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auto Address Book",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Automatically adds everyone you exchange e-mail with to your address book.",
   "author": "Laurent Guerard",
   "homepage_url": "https://github.com/lguerard/thunderbird-auto-address-book",
@@ -19,7 +19,9 @@
     "storage"
   ],
   "background": {
-    "scripts": ["background.js"],
+    "scripts": [
+      "background.js"
+    ],
     "type": "module"
   },
   "action": {
